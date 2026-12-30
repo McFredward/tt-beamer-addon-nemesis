@@ -100,9 +100,31 @@ let xenoEngine = null;
 
 export default defineAddon({
   id: "nemesis",
-  name: "Nemesis & Lockdown",
+  name: "Nemesis & Nemesis Lockdown",
   version: "1.0.0",
-  description: "Nemesis (Boards A/B) and Nemesis: Lockdown (Boards A/B) with camera piece recognition, ship ambience, and AI Intruder Player.",
+  description: "Nemesis (Boards A/B) and Nemesis: Lockdown (Boards A/B) with local camera piece recognition, ship ambience, and AI Intruder Player.",
+  longDescription: "Full SDK add-on for Nemesis and Nemesis: Lockdown across all four official board sides. Combines automated fire, malfunction, slime, power-section, and ship-ambience projection effects with a local overhead camera vision model and an optional AI Intruder Player.",
+  highlights: [
+    "All 4 official boards (Nemesis A/B and Nemesis: Lockdown A/B)",
+    "Fire, malfunction, slime, power-section, and corridor animations",
+    "Dynamic ship ambience and event sound engine",
+    "Custom Nemesis HUD and automated camera trigger rules",
+  ],
+  aiFeatures: [
+    {
+      title: "Camera Piece Recognition",
+      description: "Local vision model detects fire, malfunction, noise, intruder, and player tokens on the board to trigger projection effects automatically.",
+      scope: "local-model",
+      scopeLabel: "Local model",
+    },
+    {
+      title: "AI Intruder Player (Xeno AI)",
+      description: "Optional AI opponent and voice narrator supporting Claude Code, Codex, Antigravity, or API keys.",
+      scope: "cloud",
+      scopeLabel: "Cloud / CLI AI",
+      optional: true,
+    },
+  ],
   category: "boardgame",
   boards: loadBoardDefinitions(),
   cameraModels: loadCameraModels(),
@@ -117,7 +139,7 @@ export default defineAddon({
   settings: {
     aiGroup: {
       id: "boardgames",
-      label: "Board Games · Nemesis & Lockdown",
+      label: "Board Games · Nemesis & Nemesis Lockdown",
     },
     aiModules: [
       {
