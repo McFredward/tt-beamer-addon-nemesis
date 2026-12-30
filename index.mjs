@@ -102,7 +102,8 @@ let xenoEngine = null;
 export default defineAddon({
   id: "nemesis",
   name: "Nemesis & Nemesis Lockdown",
-  version: "1.0.1",
+  version: "1.0.2",
+  repository: "McFredward/tt-beamer-addon-nemesis",
   description: "Nemesis (Boards A/B) and Nemesis: Lockdown (Boards A/B) with local camera piece recognition, ship ambience, and AI Intruder Player.",
   longDescription: "Full SDK add-on for Nemesis and Nemesis: Lockdown across all four official board sides. Combines automated fire, malfunction, slime, power-section, and ship-ambience projection effects with a local overhead camera vision model and an optional AI Intruder Player.",
   highlights: [
