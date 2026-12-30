@@ -53,7 +53,11 @@ export function createXenoAiRouteHandler({
         const boardId = searchParams.get("boardId") || getActiveBoardId();
         const wantDebug = searchParams.get("debug") === "1" && isLocalCameraRequest(req);
         const snap = wantDebug ? engine.getDebugSnapshot(boardId) : engine.getPublicSnapshot(boardId);
-        const readiness = await providers.getAccessReadiness?.().catch(() => null);
+        // Never block fast board-rules state reads on 8s CLI auth probes — read cached readiness
+        // (triggering at most one coalesced background refresh when stale).
+        const readiness = typeof providers.getCachedReadiness === "function"
+          ? providers.getCachedReadiness()
+          : await providers.getAccessReadiness?.().catch(() => null);
         sendJson(res, 200, {
           ...snap,
           localHost: isLocalCameraRequest(req),

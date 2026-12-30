@@ -644,7 +644,18 @@ if (!isFinalOutput) {
     ];
   }
 
+  let rulesBoardFetchSeq = 0;
+  let rulesBoardInFlight = null; // { boardId, promise }
+  let configMutationSeq = 0;
+
+  function getAiPageSelectedBoardId() {
+    const id = window.TT_BEAMER_AI_STUDIO_SETTINGS?.getSelectedBoardId?.();
+    return id && isXenoAiSupportedBoard(id) ? id : null;
+  }
+
   function getEffectiveRulesBoardId() {
+    const topAiBoard = getAiPageSelectedBoardId();
+    if (isAiPageOpen() && topAiBoard) return topAiBoard;
     if (rulesBoardId && isXenoAiSupportedBoard(rulesBoardId)) return rulesBoardId;
     const activeId = latestSnapshot?.boardId || getSelectedBoardId();
     if (latestSnapshot?.supported && isXenoAiSupportedBoard(activeId)) {
@@ -666,13 +677,16 @@ if (!isFinalOutput) {
     await ensureBoardsCatalog().catch(() => null);
     const boards = getInstalledNemesisBoards();
     const activeId = latestSnapshot?.boardId || getSelectedBoardId();
+    const topAiBoard = isAiPageOpen() ? getAiPageSelectedBoardId() : null;
     let targetId = preferredBoardId && isXenoAiSupportedBoard(preferredBoardId)
       ? preferredBoardId
-      : (rulesBoardId && isXenoAiSupportedBoard(rulesBoardId)
-        ? rulesBoardId
-        : (latestSnapshot?.supported && isXenoAiSupportedBoard(activeId)
-          ? activeId
-          : (boards[0]?.id || "nemesis-board-a")));
+      : (topAiBoard
+        ? topAiBoard
+        : (rulesBoardId && isXenoAiSupportedBoard(rulesBoardId)
+          ? rulesBoardId
+          : (latestSnapshot?.supported && isXenoAiSupportedBoard(activeId)
+            ? activeId
+            : (boards[0]?.id || "nemesis-board-a"))));
     rulesBoardId = targetId;
 
     if (!force && latestSnapshot?.supported && activeId === targetId) {
@@ -684,32 +698,48 @@ if (!isFinalOutput) {
       if (isAiPageOpen() && !voiceInstallDialog?.open) renderSettingsPanel();
       return rulesBoardSnapshot;
     }
+    if (!force && rulesBoardInFlight && rulesBoardInFlight.boardId === targetId) {
+      return rulesBoardInFlight.promise;
+    }
 
+    const fetchSeq = ++rulesBoardFetchSeq;
+    const mutationAtStart = configMutationSeq;
     rulesBoardLoading = true;
     rulesBoardError = "";
-    try {
-      const snap = await apiJson(`/api/xeno-ai/state?boardId=${encodeURIComponent(targetId)}`);
-      if (rulesBoardId === targetId) {
-        if (snap?.supported) {
-          rulesBoardSnapshot = { ...snap, boardId: snap.boardId || targetId };
-          rulesBoardFailedId = null;
-        } else {
-          rulesBoardSnapshot = null;
+    const run = (async () => {
+      try {
+        const snap = await apiJson(`/api/xeno-ai/state?boardId=${encodeURIComponent(targetId)}`);
+        if (rulesBoardId === targetId && fetchSeq === rulesBoardFetchSeq && mutationAtStart === configMutationSeq) {
+          if (snap?.supported) {
+            rulesBoardSnapshot = { ...snap, boardId: snap.boardId || targetId };
+            rulesBoardFailedId = null;
+          } else {
+            rulesBoardSnapshot = null;
+            rulesBoardFailedId = targetId;
+            rulesBoardError = "Rules configuration is unavailable for this board.";
+          }
+        }
+        return rulesBoardSnapshot;
+      } catch (err) {
+        if (rulesBoardId === targetId && fetchSeq === rulesBoardFetchSeq) {
           rulesBoardFailedId = targetId;
-          rulesBoardError = "Rules configuration is unavailable for this board.";
+          rulesBoardError = err?.message || "Could not load Nemesis & Lockdown rules.";
+        }
+        return null;
+      } finally {
+        if (fetchSeq === rulesBoardFetchSeq) {
+          rulesBoardLoading = false;
+        }
+        if (rulesBoardInFlight?.promise === run) {
+          rulesBoardInFlight = null;
+        }
+        if (isAiPageOpen() && !voiceInstallDialog?.open && mutationAtStart === configMutationSeq) {
+          renderSettingsPanel();
         }
       }
-      return rulesBoardSnapshot;
-    } catch (err) {
-      if (rulesBoardId === targetId) {
-        rulesBoardFailedId = targetId;
-        rulesBoardError = err?.message || "Could not load Nemesis & Lockdown rules.";
-      }
-      return null;
-    } finally {
-      rulesBoardLoading = false;
-      if (isAiPageOpen() && !voiceInstallDialog?.open) renderSettingsPanel();
-    }
+    })();
+    rulesBoardInFlight = { boardId: targetId, promise: run };
+    return run;
   }
 
   function renderTopbarStatus() {
@@ -758,6 +788,10 @@ if (!isFinalOutput) {
   });
 
   window.TT_BEAMER_XENO_AI = {
+    ...(window.TT_BEAMER_XENO_AI || {}),
+    applySnapshot: xenoHud.applySnapshot,
+    subscribe: xenoHud.subscribe,
+    getSnapshot: xenoHud.getSnapshot,
     mountSettingsPanel({ bannerEl, settingsHostEl } = {}) {
       setupBanner = bannerEl || null;
       settingsHost = settingsHostEl || null;
@@ -1945,6 +1979,9 @@ if (!isFinalOutput) {
         const nextId = boardPickerSel.value;
         if (!nextId || nextId === rulesBoardId) return;
         rulesBoardId = nextId;
+        if (window.TT_BEAMER_AI_STUDIO_SETTINGS?.getSelectedBoardId?.() !== nextId) {
+          window.TT_BEAMER_AI_STUDIO_SETTINGS?.setSelectedAiBoard?.(nextId, { preferredModuleId: "xeno" });
+        }
         void ensureRulesBoardSnapshot(nextId, { force: true });
       });
       boardPickerLbl.append(boardPickerSel);
@@ -1969,16 +2006,25 @@ if (!isFinalOutput) {
       audioCol.className = "xeno-rules-col-audio";
 
       const patchConfig = async patch => {
-        const snap = await apiJson("/api/xeno-ai/config", {
-          boardId: effectiveRulesBoardId,
-          ...patch,
-        });
-        rulesBoardId = effectiveRulesBoardId;
-        rulesBoardSnapshot = snap ? { ...snap, boardId: snap.boardId || effectiveRulesBoardId } : null;
-        if (effectiveRulesBoardId === getSelectedBoardId()) {
-          xenoHud.applySnapshot(snap);
-        } else if (isAiPageOpen() && !voiceInstallDialog?.open) {
-          renderSettingsPanel();
+        const mySeq = ++configMutationSeq;
+        try {
+          const snap = await apiJson("/api/xeno-ai/config", {
+            boardId: effectiveRulesBoardId,
+            ...patch,
+          });
+          if (mySeq !== configMutationSeq) return;
+          rulesBoardId = effectiveRulesBoardId;
+          rulesBoardSnapshot = snap ? { ...snap, boardId: snap.boardId || effectiveRulesBoardId } : null;
+          if (effectiveRulesBoardId === getSelectedBoardId()) {
+            xenoHud.applySnapshot(snap);
+          } else if (isAiPageOpen() && !voiceInstallDialog?.open) {
+            renderSettingsPanel();
+          }
+        } catch (err) {
+          console.warn("[xeno-ai] Failed to save config:", err?.message || err);
+          if (isAiPageOpen() && !voiceInstallDialog?.open) {
+            renderSettingsPanel();
+          }
         }
       };
 
@@ -3287,8 +3333,34 @@ if (!isFinalOutput) {
     void refreshVoiceStatus();
   });
 
-  window.addEventListener("ttb:ai-settings-opened", () => {
-    if (latestSnapshot?.supported) {
+  window.addEventListener("ttb:ai-module-changed", (event) => {
+    const nextBoard = event?.detail?.boardId;
+    if (!nextBoard || !isXenoAiSupportedBoard(nextBoard)) return;
+    if (nextBoard !== rulesBoardId) {
+      rulesBoardId = nextBoard;
+      rulesBoardSnapshot = null;
+      rulesBoardFailedId = null;
+      rulesBoardError = "";
+      if (isAiPageOpen() && !voiceInstallDialog?.open) {
+        renderSettingsPanel();
+        void ensureRulesBoardSnapshot(nextBoard);
+        void refreshVoiceStatus();
+      }
+    }
+  });
+
+  window.addEventListener("ttb:ai-settings-opened", (event) => {
+    const preferred = event?.detail?.boardId || getAiPageSelectedBoardId();
+    if (preferred && isXenoAiSupportedBoard(preferred)) {
+      rulesBoardId = preferred;
+      if (latestSnapshot?.supported && (latestSnapshot.boardId || getSelectedBoardId()) === preferred) {
+        rulesBoardSnapshot = { ...latestSnapshot, boardId: preferred };
+      } else if ((rulesBoardSnapshot?.boardId || "") !== preferred) {
+        rulesBoardSnapshot = null;
+      }
+      rulesBoardFailedId = null;
+      rulesBoardError = "";
+    } else if (latestSnapshot?.supported) {
       const activeId = latestSnapshot.boardId || getSelectedBoardId();
       if (isXenoAiSupportedBoard(activeId)) {
         rulesBoardId = activeId;
@@ -3300,7 +3372,7 @@ if (!isFinalOutput) {
     syncInteractiveHudOverlay();
     renderSetupBanner();
     renderSettingsPanel();
-    void ensureRulesBoardSnapshot();
+    void ensureRulesBoardSnapshot(rulesBoardId);
     void refreshVoiceStatus();
     void refreshCameraStatus();
   });
