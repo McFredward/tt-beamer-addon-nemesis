@@ -8374,7 +8374,7 @@
           "speed": 1,
           "soundVolume": 1,
           "colorHex": "#ff0000",
-          "breaksSolidColor": false,
+          "breaksSolidColor": true,
           "heatShowSource": true,
           "heatSyncNearestSource": false,
           "workerStyle": "dark",

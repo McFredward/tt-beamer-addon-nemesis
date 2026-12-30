@@ -2,7 +2,7 @@
 
 Add-on for **Nemesis** and **Nemesis: Lockdown** in [TableTop Beamer](https://github.com/McFredward/TableTop-Beamer).
 
-- **Version:** `1.0.0`
+- **Version:** `1.0.1`
 - **Includes:** Nemesis Boards A & B, Nemesis: Lockdown Boards A & B, room clusters, animations, ship ambience, Piece Recognition camera models, and AI Intruder Player.
 
 ## Installation
